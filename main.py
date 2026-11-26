@@ -33,7 +33,8 @@ from greedy import LongestWaveFirstPolicyLemgoWvc,\
 import numpy as np
 from pathlib import Path
 import time
-from ray.rllib import agents
+# Neuer PPO-Import für Ray 2.9.3
+from ray.rllib.algorithms.ppo import PPO
 import lisa_interface.tsc_util as tu
 import os
 import ray
@@ -207,7 +208,11 @@ def init_agent(algo, algo_config, env):
     :return: agent instance
     """
     if algo == 'PPO':
-        agent = agents.ppo.ppo.PPOTrainer(env=env, config=algo_config)
+        # geändert: Alte Ray-Version:
+        # agent = agents.ppo.ppo.PPOTrainer(env=env, config=algo_config)
+
+        # Neue Ray-Version:
+        agent = PPO(env=env, config=algo_config)
     return agent
 
 
@@ -435,7 +440,8 @@ def evaluate(args):
 
         while curr_episode <= max_episode:
             logger.info(f"Evaluating episode: {curr_episode}")
-            obs = env.reset()
+            #geändert wegen gym obs = env.reset()
+            obs, info = env.reset()
             done = False
             step = 1
             queue_length_steps = []
@@ -446,7 +452,9 @@ def evaluate(args):
             cum_reward_steps = []
             while not done:
                 action = agent.compute_action(obs)
-                obs, reward, done, info = env.step(action)
+                #geändert obs, reward, done, info = env.step(action)
+                obs, reward, terminated, truncated, info = env.step(action)
+                done = terminated or truncated
 
                 queue_length_nodes_mean = env.getQueueLengthsNodeMean()
                 queue_length_steps.append(queue_length_nodes_mean)
@@ -787,13 +795,16 @@ def visualize(args):
 
     env = env_module.TrafficSimulation(env_config['env_config'])
 
-    obs = env.reset()
+    #geändert obs = env.reset()
+    obs, info = env.reset()
     done = False
     print_bool = args.print_info
     # time.sleep(5)
     while not done:
         action = agent.compute_action(obs)
-        obs, reward, done, info = env.step(action)
+        #geändert obs, reward, done, info = env.step(action)
+        obs, reward, terminated, truncated, info = env.step(action)
+        done = terminated or truncated
 
         if print_bool:
             print(f"obs: {obs}\nreward: {reward}\ndone: {done}\ninfo: {info}")

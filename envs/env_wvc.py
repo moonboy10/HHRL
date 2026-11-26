@@ -29,8 +29,11 @@ from pathlib import Path
 import getpass
 from sumolib import checkBinary
 
-import gym
-from gym.spaces import Discrete, Box
+#geändert import gym
+#from gym.spaces import Discrete, Box
+import gymnasium as gym
+from gymnasium.spaces import Discrete, Box
+
 import numpy as np
 import traci.exceptions
 from lisa_interface.middleware import LisaInterfaceManager
@@ -262,7 +265,8 @@ class TrafficSimulatorWvcBase(gym.Env):
             node = self.nodes[node_name]
             if phases_string_dict is not None:
                 phases_string = phases_string_dict[node_name]
-                if phases_string is not None and phases_string is not "":
+                # geändert da syntaxfehler if phases_string is not None and phases_string is not "":
+                if phases_string is not None and phases_string != "":
                     phases_vector = [int(ph.strip()) for ph in phases_string.split("/")]
                     if phases_vector.__contains__(1):
                         node.cur_phase_id = phases_vector.index(1) + 1
@@ -408,7 +412,10 @@ class TrafficSimulatorWvcBase(gym.Env):
             node.lanes_in = node.lanearea_detectors_in
             node.len_lanes_in = len(node.lanes_in)
 
-    def reset(self):
+    # geändert def reset(self):
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+
         if self.env_config['env'] == 'owl322':
             self.actual_ph_list = []
             self.desired_ph_list = []
@@ -435,7 +442,8 @@ class TrafficSimulatorWvcBase(gym.Env):
 
         self._measure_traffic_metrics(None, None)
         state, _, _, _, _, _, _, _ = self._calc_state()
-        return state
+        # geändert return state
+        return state, {}
 
     def step(self, action):
         interval_rest = 1
@@ -479,11 +487,13 @@ class TrafficSimulatorWvcBase(gym.Env):
 
         self._simulate(interval_rest)
 
-        if (traci.simulation.getMinExpectedNumber() > 0) \
-                and (self.cur_timesteps < self.mdp_dict['max_simulation_time_sec']):
-            done = False
-        else:
-            done = True
+        # geändert if (traci.simulation.getMinExpectedNumber() > 0) \
+                #and (self.cur_timesteps < self.mdp_dict['max_simulation_time_sec']):
+            #done = False
+        #else:
+            #done = True
+        terminated = traci.simulation.getMinExpectedNumber() <= 0
+        truncated = self.cur_timesteps >= self.mdp_dict['max_simulation_time_sec']
 
         if self.env_config['env'] == 'owl322' and self.algo != 'adaptive':
             self._measure_traffic_metrics(phases_string_dict, node_desired_ph['OWL322'])
@@ -551,10 +561,15 @@ class TrafficSimulatorWvcBase(gym.Env):
             logger.info(f"{self.cur_interactionsteps+54000}- ped_wait_array: NS: {ped_wait_array[0]}, EW: {ped_wait_array[1]}")
         reward = self._calc_reward()
         self.cur_interactionsteps += 1
-        return state, reward, done, dict(waves=waves, cum_waits=cum_waits, queues=queue_lengths, cur_phase_id=phase_id,
-                                         cur_avg_speed=cur_avg_speed, desired_phase=desire_phase_id,
-                                         ns_pedestrian_wait_time=ped_wait_array[0],
-                                         ew_pedestrian_wait_time=ped_wait_array[1])
+        
+        #geändert return state, reward, done, dict(waves=waves, cum_waits=cum_waits, queues=queue_lengths, cur_phase_id=phase_id,
+                                         #cur_avg_speed=cur_avg_speed, desired_phase=desire_phase_id,
+                                         #ns_pedestrian_wait_time=ped_wait_array[0],
+                                         #ew_pedestrian_wait_time=ped_wait_array[1])
+        return state, reward, terminated, truncated, dict(waves=waves, cum_waits=cum_waits, queues=queue_lengths, cur_phase_id=phase_id,
+                                                  cur_avg_speed=cur_avg_speed, desired_phase=desire_phase_id,
+                                                  ns_pedestrian_wait_time=ped_wait_array[0],
+                                                  ew_pedestrian_wait_time=ped_wait_array[1])
 
     def close(self):
         traci.close()
