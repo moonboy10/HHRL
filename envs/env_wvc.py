@@ -135,7 +135,10 @@ class TrafficSimulatorWvcBase(gym.Env):
             low=-np.inf,
             high=np.inf,
             shape=(obs_space,),
-            dtype=np.float16
+            #geändert mithilfe OpenAi Umstellung von float16 auf float32 zur Sicherstellung
+            # der Kompatibilität mit Gymnasium und RLlib.
+            #dtype=np.float16 
+            dtype=np.float32
         )
 
         self.episodes = 0
@@ -206,7 +209,13 @@ class TrafficSimulatorWvcBase(gym.Env):
             nodes[node_name].len_lanes_in = len(nodes[node_name].lanes_in)
             # LaneAreaDetectors are defined in sumo.add.xml.
             # Detector names must equal lane names.
-            nodes[node_name].lanearea_detectors_in = nodes[node_name].lanes_in
+            # geändert mithilfe OpenAi, um nur tatsächlich vorhandene E2-Flächendetektoren zu berücksichtigen, um ungültige TraCI-Abfragen für Spuren ohne Flächendetektoren zu vermeiden.
+            # nodes[node_name].lanearea_detectors_in = nodes[node_name].lanes_in
+            available_detectors = set(traci.lanearea.getIDList())
+            nodes[node_name].lanearea_detectors_in = [
+                lane for lane in nodes[node_name].lanes_in
+                if lane in available_detectors
+            ]
 
         self.nodes = nodes
         self.node_names = sorted(list(nodes.keys()))
@@ -442,8 +451,11 @@ class TrafficSimulatorWvcBase(gym.Env):
 
         self._measure_traffic_metrics(None, None)
         state, _, _, _, _, _, _, _ = self._calc_state()
-        # geändert return state
-        return state, {}
+        # geändert mithilfe OpenAi zur Konvertierung des Zustandsvektors von float64 zu float32,
+        # damit der Datentyp dem definierten Beobachtungsraum entspricht.
+        # return state, {}
+        return state.astype(np.float32), {}
+        
 
     def step(self, action):
         interval_rest = 1
@@ -561,15 +573,20 @@ class TrafficSimulatorWvcBase(gym.Env):
             logger.info(f"{self.cur_interactionsteps+54000}- ped_wait_array: NS: {ped_wait_array[0]}, EW: {ped_wait_array[1]}")
         reward = self._calc_reward()
         self.cur_interactionsteps += 1
-        
-        #geändert return state, reward, done, dict(waves=waves, cum_waits=cum_waits, queues=queue_lengths, cur_phase_id=phase_id,
-                                         #cur_avg_speed=cur_avg_speed, desired_phase=desire_phase_id,
-                                         #ns_pedestrian_wait_time=ped_wait_array[0],
-                                         #ew_pedestrian_wait_time=ped_wait_array[1])
-        return state, reward, terminated, truncated, dict(waves=waves, cum_waits=cum_waits, queues=queue_lengths, cur_phase_id=phase_id,
-                                                  cur_avg_speed=cur_avg_speed, desired_phase=desire_phase_id,
-                                                  ns_pedestrian_wait_time=ped_wait_array[0],
-                                                  ew_pedestrian_wait_time=ped_wait_array[1])
+
+        # Geändert mithilfe von OpenAI:
+        # Konvertierung des Zustandsvektors zu float32, um einen
+        # konsistenten Datentyp während des RL-Trainings sicherzustellen.
+        return state.astype(np.float32), reward, terminated, truncated, dict(
+            waves=waves,
+            cum_waits=cum_waits,
+            queues=queue_lengths,
+            cur_phase_id=phase_id,
+            cur_avg_speed=cur_avg_speed,
+            desired_phase=desire_phase_id,
+            ns_pedestrian_wait_time=ped_wait_array[0],
+            ew_pedestrian_wait_time=ped_wait_array[1]
+        )
 
     def close(self):
         traci.close()

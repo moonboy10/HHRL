@@ -304,13 +304,22 @@ class LisaInterfaceManager:
                     f'/{pedestrian_demand[1]}/{pedestrian_demand[2]}/{pedestrian_demand[3]}'
         return ap_vector
 
-    def __prepare_put_message_body(self, controller_unit, sim_time, msg_type, ap_val, det_string=""):
+    #geändert mithilfe von OpenAi, da Vektor 11-Stellig statt 8-Stellig sein muss. Neuer Code direkt darunter. def __prepare_put_message_body(self, controller_unit, sim_time, msg_type, ap_val, det_string=""):
         msg = "%d %d %d %d:%d{\"%s\"}{%d;%d;%d;%d;%d;%d;%d;%d}{%s}{}{%s}{}" % \
               (controller_unit.taskID, sim_time, 1, 0, sim_time, msg_type, self.controlOptions["controlMode"], 1,
                self.controlOptions["sp"], 1, self.controlOptions["va"], self.controlOptions["iv"],
                self.controlOptions["oev"], self.controlOptions["coordinated"], det_string, ap_val)
         return self.Messages["MSG_Message"] % msg
-
+       
+    def __prepare_put_message_body(self, controller_unit, sim_time, msg_type, ap_val, det_string=""):
+        msg = "%d %d %d %d:%d{\"%s\"}{%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d}{%s}{}{%s}{}" % \
+              (controller_unit.taskID, sim_time, 1, 0, sim_time, msg_type,
+               self.controlOptions["controlMode"], 0, 0, 0, 1,
+               self.controlOptions["sp"], 1, self.controlOptions["va"],
+               self.controlOptions["iv"], self.controlOptions["oev"],
+               self.controlOptions["coordinated"], det_string, ap_val)
+        return self.Messages["MSG_Message"] % msg
+    
     def __process_put_message_response(self, put_message_response, controller_unit):
         dom_tree = xml.dom.minidom.parseString(put_message_response)
         internal_cmd = dom_tree.documentElement.firstChild.nodeValue

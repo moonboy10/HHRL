@@ -41,3 +41,8 @@ main.txt
 OmlFgServer
 Lemgo.net.xml
 apex.bat
+# Externe LISA+-Serverkomponente; nur lokal bereitstellen
+**/OmlFgServer.jar
+
+# Automatisch erzeugte macOS-Dateien
+.DS_Store
