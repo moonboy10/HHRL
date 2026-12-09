@@ -107,6 +107,69 @@ def auswerten(ordner, ende):
             print(ET.tostring(e, encoding="unicode"))
 
 
+
+# angepasst mithilfe OpenAI
+
+def staulaengen_auswerten(ordner, ende):
+
+    root = ET.parse(ordner / "queue.xml").getroot()
+
+    zeitschritte = root.findall("data")
+
+    if len(zeitschritte) != ende * 10:
+        raise RuntimeError(
+            "Unerwartete Anzahl an Messzeitpunkten"
+        )
+
+    print("\n--- Staulaengen ---")
+    print("Messzeitpunkte:", len(zeitschritte))
+
+    for signalgruppe, fahrstreifen in [
+        ("K1", "3_1"),
+        ("K2", "1_1")
+    ]:
+
+        regulaer = []
+        experimentell = []
+
+        for schritt in zeitschritte:
+
+            lanes = {
+                e.get("id"): e
+                for e in schritt.iter("lane")
+            }
+
+            lane = lanes.get(fahrstreifen)
+
+            if lane is None:
+                regulaer.append(0.0)
+                experimentell.append(0.0)
+
+            else:
+                regulaer.append(
+                    float(lane.get("queueing_length"))
+                )
+
+                experimentell.append(
+                    float(lane.get("queueing_length_experimental"))
+                )
+
+        print(f"\n{signalgruppe} ({fahrstreifen})")
+
+        print(f"Mittlere Staulaenge: {mean(regulaer):.2f} m")
+        print(f"Maximale Staulaenge: {max(regulaer):.2f} m")
+
+        print(
+            f"Mittlere experimentelle Staulaenge: "
+            f"{mean(experimentell):.2f} m"
+        )
+
+        print(
+            f"Maximale experimentelle Staulaenge: "
+            f"{max(experimentell):.2f} m"
+        )
+
+
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
@@ -133,3 +196,5 @@ if __name__ == "__main__":
     print("Ergebnisordner:", ordner.name)
 
     auswerten(ordner, args.duration)
+    # angepasst mithilfe OpenAI
+    staulaengen_auswerten(ordner, args.duration)

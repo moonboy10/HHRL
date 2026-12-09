@@ -304,13 +304,7 @@ class LisaInterfaceManager:
                     f'/{pedestrian_demand[1]}/{pedestrian_demand[2]}/{pedestrian_demand[3]}'
         return ap_vector
 
-    #geändert mithilfe von OpenAi, da Vektor 11-Stellig statt 8-Stellig sein muss. Neuer Code direkt darunter. def __prepare_put_message_body(self, controller_unit, sim_time, msg_type, ap_val, det_string=""):
-        msg = "%d %d %d %d:%d{\"%s\"}{%d;%d;%d;%d;%d;%d;%d;%d}{%s}{}{%s}{}" % \
-              (controller_unit.taskID, sim_time, 1, 0, sim_time, msg_type, self.controlOptions["controlMode"], 1,
-               self.controlOptions["sp"], 1, self.controlOptions["va"], self.controlOptions["iv"],
-               self.controlOptions["oev"], self.controlOptions["coordinated"], det_string, ap_val)
-        return self.Messages["MSG_Message"] % msg
-       
+    # Mit OpenAI auf elfstelligen Wunschvektor angepasst.
     def __prepare_put_message_body(self, controller_unit, sim_time, msg_type, ap_val, det_string=""):
         msg = "%d %d %d %d:%d{\"%s\"}{%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d}{%s}{}{%s}{}" % \
               (controller_unit.taskID, sim_time, 1, 0, sim_time, msg_type,

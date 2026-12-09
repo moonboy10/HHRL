@@ -41,14 +41,8 @@ main.txt
 OmlFgServer
 Lemgo.net.xml
 apex.bat
-# Externe LISA+-Serverkomponente; nur lokal bereitstellen
-**/OmlFgServer.jar
-
 # Automatisch erzeugte macOS-Dateien
 .DS_Store
-
-# Hamburger SUMO-Verkehrsmodell – nur lokal
-/envs/sumo_files_hamburg_28768/
 
 # Hamburger SUMO-Verkehrsmodell – nur lokal
 /envs/sumo_files_hamburg_28768/

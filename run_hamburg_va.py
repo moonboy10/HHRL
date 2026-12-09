@@ -1,6 +1,8 @@
 # angepasst mithilfe OpenAI
 
+import csv
 import argparse
+import tempfile
 from pathlib import Path
 
 import traci
@@ -33,13 +35,30 @@ def run_simulation(szenario, dauer):
         signal_program=1
     )
 
+    # angepasst mithilfe OpenAI
+    results_root = SUMO_DIR / "results"
+    results_root.mkdir(exist_ok=True)
+
+    results_dir = Path(tempfile.mkdtemp(
+        prefix=f"va_{szenario}_",
+        dir=results_root
+    ))
+
+    print("Ergebnisordner:", results_dir)
+
     traci.start([
         "sumo",
         "-c", str(SUMO_DIR / f"{szenario}.sumocfg"),
         "-a",
         str(SUMO_DIR / "detectors.add.xml") + "," +
         str(SUMO_DIR / "pedestrian_detectors.add.xml"),
-        "--duration-log.statistics", "false"
+        "--duration-log.statistics", "false",
+        "--tripinfo-output", str(results_dir / "tripinfo.xml"),
+        "--tripinfo-output.write-unfinished", "true",
+        "--personinfo-output", str(results_dir / "personinfo.xml"),
+        "--statistic-output", str(results_dir / "statistics.xml"),
+        # angepasst mithilfe OpenAI
+        "--queue-output", str(results_dir / "queue.xml")
     ])
 
     vorherige_belegung = [0, 0]
@@ -50,6 +69,8 @@ def run_simulation(szenario, dauer):
     anzahl_anforderungen = 0
     anzahl_freigaben = 0
 
+    # angepasst mithilfe OpenAI
+    signalverlauf = []
     letzter_zustand = None
     betriebsbereit = False
 
@@ -88,6 +109,14 @@ def run_simulation(szenario, dauer):
             traci.trafficlight.setRedYellowGreenState(
                 TLS_ID, zustand
             )
+
+            # angepasst mithilfe OpenAI
+            signalverlauf.append([
+                sekunde,
+                *signals,
+                zustand,
+                *zustand
+            ])
 
             if zustand != letzter_zustand:
 
@@ -180,6 +209,22 @@ def run_simulation(szenario, dauer):
             det_string = "/".join(meldungen)
 
             signals = lisa.step(det_string)
+
+        # angepasst mithilfe OpenAI
+        with (results_dir / "signals.csv").open(
+            "x", newline="", encoding="utf-8"
+        ) as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                "time_s",
+                "LISA_K1", "LISA_K2", "LISA_F3",
+                "LISA_B1T", "LISA_AV3",
+                "SUMO_state",
+                "SUMO_K1", "SUMO_K2", "SUMO_F3"
+            ])
+            writer.writerows(signalverlauf)
+
+        print("Gespeicherte Signalzustaende:", len(signalverlauf))
 
         print("\n--- Simulationsergebnis ---")
         print("Szenario:", szenario)
