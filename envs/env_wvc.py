@@ -575,8 +575,7 @@ class TrafficSimulatorWvcBase(gym.Env):
         self.cur_interactionsteps += 1
 
         # Geändert mithilfe von OpenAI:
-        # Konvertierung des Zustandsvektors zu float32, um einen
-        # konsistenten Datentyp während des RL-Trainings sicherzustellen.
+        # Konvertierung des Zustandsvektors zu float32, um einen konsistenten Datentyp während des RL-Trainings sicherzustellen.
         return state.astype(np.float32), reward, terminated, truncated, dict(
             waves=waves,
             cum_waits=cum_waits,

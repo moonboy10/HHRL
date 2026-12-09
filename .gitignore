@@ -46,3 +46,19 @@ apex.bat
 
 # Automatisch erzeugte macOS-Dateien
 .DS_Store
+
+# Hamburger SUMO-Verkehrsmodell – nur lokal
+/envs/sumo_files_hamburg_28768/
+
+# Hamburger SUMO-Verkehrsmodell – nur lokal
+/envs/sumo_files_hamburg_28768/
+
+# Hamburger LISA-Steuerungsdaten - nur lokal
+/virtual_controller/Hamburg_Test_SUMO/
+/virtual_controller/Hamburg_Test_VISSIM/
+
+# Externe LISA-Serverkomponenten und Sicherungskopien
+**/OmlFgServer*.jar
+
+# Lokale Entwicklungsumgebung
+.vscode/
