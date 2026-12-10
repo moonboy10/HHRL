@@ -39,10 +39,19 @@ def run_simulation(
     startzeit=None,
     routes_dir=None,
     seed=42,
-    queue_period=1.0
+    queue_period=1.0,
+    cooldown=0
 ):
 
     # angepasst mithilfe OpenAI
+    if cooldown < 0:
+        raise ValueError("Nachlaufdauer darf nicht negativ sein")
+
+    if cooldown > 0 and szenario != "daily":
+        raise ValueError("Nachlauf erfordert Szenario daily")
+
+    gesamtdauer = dauer + cooldown
+
     schedule = None
     startprogramm = 1
 
@@ -85,6 +94,10 @@ def run_simulation(
             ",".join(str(p) for p in routendateien)
         ]
 
+    print("Nachfragedauer:", dauer, "s")
+    print("Nachlaufdauer:", cooldown, "s")
+    print("Gesamtsimulationsdauer:", gesamtdauer, "s")
+
     print("SUMO-Seed:", seed)
     print("Queue-Ausgabeintervall:", queue_period, "s")
 
@@ -116,7 +129,8 @@ def run_simulation(
         startprogramm=startprogramm,
         sumo_dir=SUMO_DIR,
         lisa_dir=LISA_DIR,
-        routes_dir=routes_dir
+        routes_dir=routes_dir,
+        cooldown=cooldown
     )
 
     simulationsergebnisse = None
@@ -129,7 +143,7 @@ def run_simulation(
         traci.start([
             "sumo",
             "-c", str(SUMO_DIR / f"{szenario}.sumocfg"),
-            "--end", str(dauer),
+            "--end", str(gesamtdauer),
             "--seed", str(seed),
             *route_optionen,
             "-a",
@@ -186,7 +200,14 @@ def run_simulation(
         print("Task-ID:", lisa.task_id)
         print("Initialisierung erfolgreich")
 
-        for sekunde in range(dauer):
+        for sekunde in range(gesamtdauer):
+
+            if cooldown > 0 and sekunde == dauer:
+
+                print("\n--- Nachlaufphase gestartet ---")
+                print("Simulationszeit:", sekunde)
+                print("Kfz im Netz:", traci.vehicle.getIDCount())
+                print("FG im Netz:", traci.person.getIDCount())
 
             zeitpunkt = (
                 startzeit + timedelta(seconds=sekunde)
@@ -361,6 +382,8 @@ def run_simulation(
         print("LISA-Zeit:", lisa.sim_time)
         print("FG-Anforderungen:", anzahl_anforderungen)
         print("FG-Freigaben:", anzahl_freigaben)
+        print("Kfz im Netz:", traci.vehicle.getIDCount())
+        print("FG im Netz:", traci.person.getIDCount())
         print("Simulation abgeschlossen")
 
         # angepasst mithilfe OpenAI
@@ -369,7 +392,9 @@ def run_simulation(
             "lisa_time_s": lisa.sim_time,
             "pedestrian_requests": anzahl_anforderungen,
             "pedestrian_green_phases": anzahl_freigaben,
-            "signal_records": anzahl_signalzustaende
+            "signal_records": anzahl_signalzustaende,
+            "remaining_vehicles": traci.vehicle.getIDCount(),
+            "remaining_persons": traci.person.getIDCount()
         }
 
     except BaseException as exc:
@@ -467,7 +492,20 @@ if __name__ == "__main__":
         default=1.0
     )
 
+    parser.add_argument(
+        "--cooldown",
+        type=int,
+        default=0,
+        help="Nachlaufdauer in Sekunden"
+    )
+
     args = parser.parse_args()
+
+    if args.cooldown < 0:
+        parser.error("Nachlaufdauer darf nicht negativ sein")
+
+    if args.cooldown > 0 and args.scenario != "daily":
+        parser.error("Nachlauf erfordert Szenario daily")
 
     startzeit = None
 
@@ -529,5 +567,6 @@ if __name__ == "__main__":
         startzeit,
         routes_dir=args.routes_dir,
         seed=args.seed,
-        queue_period=args.queue_period
+        queue_period=args.queue_period,
+        cooldown=args.cooldown
     )

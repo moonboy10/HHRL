@@ -68,7 +68,8 @@ class SimulationMetadata:
         startprogramm,
         sumo_dir,
         lisa_dir,
-        routes_dir=None
+        routes_dir=None,
+        cooldown=0
     ):
 
         self.datei = (
@@ -77,6 +78,9 @@ class SimulationMetadata:
         )
 
         self.start = time.perf_counter()
+
+        if cooldown < 0:
+            raise ValueError("Ungueltige Nachlaufdauer")
 
         sumo_dir = Path(sumo_dir)
         lisa_dir = Path(lisa_dir)
@@ -90,7 +94,7 @@ class SimulationMetadata:
         ])
 
         self.daten = {
-            "metadata_version": 1,
+            "metadata_version": 2,
             "status": "started",
             "controller": controller,
             "scenario": scenario,
@@ -99,7 +103,9 @@ class SimulationMetadata:
                 if startzeit is not None
                 else None
             ),
-            "duration_s": duration,
+            "duration_s": duration + cooldown,
+            "demand_duration_s": duration,
+            "cooldown_s": cooldown,
             "sumo_seed": seed,
             "queue_period_s": queue_period,
             "schedule_enabled": (
@@ -185,6 +191,18 @@ class SimulationMetadata:
                 sumo_dir / f"{scenario}_stoch.rou.xml",
                 sumo_dir / "pedestrian_flows.rou.xml"
             ])
+
+        if cooldown > 0:
+
+            nachfrage = self.daten["demand"]
+
+            if (
+                nachfrage is None
+                or nachfrage.get("mode") != "explicit"
+            ):
+                raise ValueError(
+                    "Nachlauf erfordert explizite Verkehrsnachfrage"
+                )
 
         for pfad in dateien:
 
