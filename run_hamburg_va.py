@@ -4,10 +4,12 @@ import csv
 import argparse
 import tempfile
 from pathlib import Path
+from datetime import datetime, timedelta
 
 import traci
 
 from lisa_interface.hamburg_connection import HamburgConnection
+from lisa_interface.hamburg_schedule import HamburgSchedule
 
 
 # Projektpfade
@@ -28,11 +30,26 @@ FG_DETEKTOREN = {
 CROSSING = ":cluster0_1_c0"
 
 
-def run_simulation(szenario, dauer):
+def run_simulation(szenario, dauer, startzeit=None):
+
+    # angepasst mithilfe OpenAI
+    schedule = None
+    startprogramm = 1
+
+    if startzeit is not None:
+
+        schedule = HamburgSchedule(
+            LISA_DIR / "z1_fg28768.xml"
+        )
+
+        startprogramm = schedule.get_program(startzeit)
+
+        print("Simulierter Start:", startzeit)
+        print("Startprogramm:", startprogramm)
 
     lisa = HamburgConnection(
         data_dir=LISA_DIR,
-        signal_program=1
+        signal_program=startprogramm
     )
 
     # angepasst mithilfe OpenAI
@@ -84,6 +101,11 @@ def run_simulation(szenario, dauer):
 
         for sekunde in range(dauer):
 
+            zeitpunkt = (
+                startzeit + timedelta(seconds=sekunde)
+                if startzeit is not None else None
+            )
+
             # Einschaltvorgang behandeln
             if not betriebsbereit and signals[:3] == (0, 0, 3):
 
@@ -113,6 +135,7 @@ def run_simulation(szenario, dauer):
             # angepasst mithilfe OpenAI
             signalverlauf.append([
                 sekunde,
+                zeitpunkt.isoformat() if zeitpunkt else "",
                 lisa.signal_program,
                 lisa.actual_signal_program,
                 lisa.cycle_second,
@@ -211,6 +234,27 @@ def run_simulation(szenario, dauer):
             # LISA um eine Sekunde fortschreiben
             det_string = "/".join(meldungen)
 
+            # angepasst mithilfe OpenAI
+            if schedule is not None:
+
+                naechster_zeitpunkt = (
+                    startzeit
+                    + timedelta(seconds=sekunde + 1)
+                )
+
+                programm = schedule.get_program(
+                    naechster_zeitpunkt
+                )
+
+                if programm != lisa.signal_program:
+
+                    print(
+                        f"{naechster_zeitpunkt}: "
+                        f"Programmwunsch SP {programm}"
+                    )
+
+                    lisa.signal_program = programm
+
             signals = lisa.step(det_string)
 
         # angepasst mithilfe OpenAI
@@ -220,6 +264,7 @@ def run_simulation(szenario, dauer):
             writer = csv.writer(f)
             writer.writerow([
                 "time_s",
+                "datetime",
                 "requested_program",
                 "actual_program",
                 "cycle_second",
@@ -265,9 +310,46 @@ if __name__ == "__main__":
         default=300
     )
 
+    parser.add_argument(
+        "--start-date",
+        type=str,
+        default=None
+    )
+
+    parser.add_argument(
+        "--start-time",
+        type=str,
+        default=None
+    )
+
     args = parser.parse_args()
+
+    startzeit = None
+
+    if (args.start_date is None) != (args.start_time is None):
+        parser.error(
+            "--start-date und --start-time gemeinsam angeben"
+        )
+
+    if args.start_date is not None:
+
+        try:
+            startzeit = datetime.fromisoformat(
+                f"{args.start_date}T{args.start_time}"
+            )
+        except ValueError:
+            parser.error("Ungueltiges Datum oder Uhrzeit")
+
+        if startzeit.tzinfo is not None or startzeit.microsecond:
+            parser.error(
+                "Lokale Startzeit in ganzen Sekunden angeben"
+            )
 
     if not 1 <= args.duration <= 3600:
         parser.error("Simulationsdauer muss zwischen 1 und 3600 liegen")
 
-    run_simulation(args.scenario, args.duration)
+    run_simulation(
+        args.scenario,
+        args.duration,
+        startzeit
+    )
