@@ -236,7 +236,11 @@ def run_simulation(szenario, dauer):
 
     finally:
 
-        traci.close()
+        # angepasst mithilfe OpenAI
+        try:
+            traci.close()
+        finally:
+            lisa.close()
 
 
 if __name__ == "__main__":

@@ -236,6 +236,40 @@ class HamburgConnection:
             detectors
         )
 
+    # angepasst mithilfe OpenAI
+    # Eigenen Kommunikationstask freigeben
+    def close(self):
+
+        if self.task_id is None:
+            return
+
+        body = (
+            f'<RemoveTaskRequest xmlns="{self.NAMESPACE}">'
+            f"<ID>{self.task_id}</ID>"
+            "</RemoveTaskRequest>"
+        )
+
+        response = self._request(
+            "/services/PDService/removeTask",
+            body
+        )
+
+        if response.tag.split("}")[-1] != "RemoveTaskResponse":
+            raise RuntimeError("Unerwarteter Antworttyp")
+
+        value = response.find(f"{{{self.NAMESPACE}}}Value")
+
+        if value is None or value.text != "true":
+            raise RuntimeError("Task-Freigabe fehlgeschlagen")
+
+        if self.task_id in self.get_task_ids():
+            raise RuntimeError("Task weiterhin vorhanden")
+
+        print("LISA-Task freigegeben:", self.task_id)
+
+        self.task_id = None
+        self.sim_time = None
+
     # LISA-Signalzustand in SUMO-Signalvektor uebersetzen
     def to_sumo(self, signals):
 
