@@ -30,7 +30,14 @@ FG_DETEKTOREN = {
 CROSSING = ":cluster0_1_c0"
 
 
-def run_simulation(szenario, dauer, startzeit=None):
+def run_simulation(
+    szenario,
+    dauer,
+    startzeit=None,
+    routes_dir=None,
+    seed=42,
+    queue_period=1.0
+):
 
     # angepasst mithilfe OpenAI
     schedule = None
@@ -46,6 +53,37 @@ def run_simulation(szenario, dauer, startzeit=None):
 
         print("Simulierter Start:", startzeit)
         print("Startprogramm:", startprogramm)
+
+    # angepasst mithilfe OpenAI
+    route_optionen = []
+
+    if szenario == "daily":
+
+        if startzeit is None:
+            raise ValueError("Startdatum und Startzeit erforderlich")
+
+        if routes_dir is None:
+            raise ValueError("Routenverzeichnis erforderlich")
+
+        routes_dir = Path(routes_dir).resolve()
+
+        routendateien = [
+            routes_dir / "daily_vehicle_flows.rou.xml",
+            routes_dir / "daily_pedestrian_flows.rou.xml"
+        ]
+
+        for routendatei in routendateien:
+
+            if not routendatei.is_file():
+                raise FileNotFoundError(routendatei)
+
+        route_optionen = [
+            "--route-files",
+            ",".join(str(p) for p in routendateien)
+        ]
+
+    print("SUMO-Seed:", seed)
+    print("Queue-Ausgabeintervall:", queue_period, "s")
 
     lisa = HamburgConnection(
         data_dir=LISA_DIR,
@@ -66,6 +104,9 @@ def run_simulation(szenario, dauer, startzeit=None):
     traci.start([
         "sumo",
         "-c", str(SUMO_DIR / f"{szenario}.sumocfg"),
+        "--end", str(dauer),
+        "--seed", str(seed),
+        *route_optionen,
         "-a",
         str(SUMO_DIR / "detectors.add.xml") + "," +
         str(SUMO_DIR / "pedestrian_detectors.add.xml"),
@@ -75,7 +116,8 @@ def run_simulation(szenario, dauer, startzeit=None):
         "--personinfo-output", str(results_dir / "personinfo.xml"),
         "--statistic-output", str(results_dir / "statistics.xml"),
         # angepasst mithilfe OpenAI
-        "--queue-output", str(results_dir / "queue.xml")
+        "--queue-output", str(results_dir / "queue.xml"),
+        "--queue-output.period", str(queue_period)
     ])
 
     vorherige_belegung = [0, 0]
@@ -87,11 +129,31 @@ def run_simulation(szenario, dauer, startzeit=None):
     anzahl_freigaben = 0
 
     # angepasst mithilfe OpenAI
-    signalverlauf = []
+    signaldatei = None
+    anzahl_signalzustaende = 0
     letzter_zustand = None
     betriebsbereit = False
 
     try:
+
+        # angepasst mithilfe OpenAI
+        signaldatei = (results_dir / "signals.csv").open(
+            "x", newline="", encoding="utf-8"
+        )
+
+        writer = csv.writer(signaldatei)
+
+        writer.writerow([
+            "time_s",
+            "datetime",
+            "requested_program",
+            "actual_program",
+            "cycle_second",
+            "LISA_K1", "LISA_K2", "LISA_F3",
+            "LISA_B1T", "LISA_AV3",
+            "SUMO_state",
+            "SUMO_K1", "SUMO_K2", "SUMO_F3"
+        ])
 
         # LISA bei Sekunde 0 initialisieren
         signals = lisa.initialize()
@@ -133,7 +195,7 @@ def run_simulation(szenario, dauer, startzeit=None):
             )
 
             # angepasst mithilfe OpenAI
-            signalverlauf.append([
+            writer.writerow([
                 sekunde,
                 zeitpunkt.isoformat() if zeitpunkt else "",
                 lisa.signal_program,
@@ -143,6 +205,12 @@ def run_simulation(szenario, dauer, startzeit=None):
                 zustand,
                 *zustand
             ])
+
+            anzahl_signalzustaende += 1
+
+            # Schreibpuffer regelmaessig leeren
+            if anzahl_signalzustaende % 60 == 0:
+                signaldatei.flush()
 
             if zustand != letzter_zustand:
 
@@ -258,24 +326,9 @@ def run_simulation(szenario, dauer, startzeit=None):
             signals = lisa.step(det_string)
 
         # angepasst mithilfe OpenAI
-        with (results_dir / "signals.csv").open(
-            "x", newline="", encoding="utf-8"
-        ) as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                "time_s",
-                "datetime",
-                "requested_program",
-                "actual_program",
-                "cycle_second",
-                "LISA_K1", "LISA_K2", "LISA_F3",
-                "LISA_B1T", "LISA_AV3",
-                "SUMO_state",
-                "SUMO_K1", "SUMO_K2", "SUMO_F3"
-            ])
-            writer.writerows(signalverlauf)
+        signaldatei.flush()
 
-        print("Gespeicherte Signalzustaende:", len(signalverlauf))
+        print("Gespeicherte Signalzustaende:", anzahl_signalzustaende)
 
         print("\n--- Simulationsergebnis ---")
         print("Szenario:", szenario)
@@ -289,9 +342,16 @@ def run_simulation(szenario, dauer, startzeit=None):
 
         # angepasst mithilfe OpenAI
         try:
-            traci.close()
+
+            if signaldatei is not None:
+                signaldatei.close()
+
         finally:
-            lisa.close()
+
+            try:
+                traci.close()
+            finally:
+                lisa.close()
 
 
 if __name__ == "__main__":
@@ -300,7 +360,7 @@ if __name__ == "__main__":
 
     parser.add_argument(
         "--scenario",
-        choices=["morgen", "tag", "abend"],
+        choices=["morgen", "tag", "abend", "daily"],
         default="morgen"
     )
 
@@ -320,6 +380,25 @@ if __name__ == "__main__":
         "--start-time",
         type=str,
         default=None
+    )
+
+    parser.add_argument(
+        "--routes-dir",
+        type=Path,
+        default=None
+    )
+
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42
+    )
+
+    parser.add_argument(
+        "--queue-period",
+        type=float,
+        choices=[0.1, 1.0, 5.0, 10.0],
+        default=1.0
     )
 
     args = parser.parse_args()
@@ -345,11 +424,44 @@ if __name__ == "__main__":
                 "Lokale Startzeit in ganzen Sekunden angeben"
             )
 
-    if not 1 <= args.duration <= 3600:
-        parser.error("Simulationsdauer muss zwischen 1 und 3600 liegen")
+    maximale_dauer = (
+        604800 if args.scenario == "daily" else 3600
+    )
+
+    if not 1 <= args.duration <= maximale_dauer:
+        parser.error(
+            f"Simulationsdauer muss zwischen 1 "
+            f"und {maximale_dauer} liegen"
+        )
+
+    if args.seed < 0:
+        parser.error("Seed darf nicht negativ sein")
+
+    if args.scenario == "daily":
+
+        if startzeit is None:
+            parser.error("daily erfordert Datum und Startzeit")
+
+        if args.routes_dir is None:
+            parser.error("daily erfordert --routes-dir")
+
+        for name in [
+            "daily_vehicle_flows.rou.xml",
+            "daily_pedestrian_flows.rou.xml"
+        ]:
+
+            if not (args.routes_dir / name).is_file():
+                parser.error(f"Routendatei fehlt: {name}")
+
+    elif args.routes_dir is not None:
+
+        parser.error("--routes-dir erfordert Szenario daily")
 
     run_simulation(
         args.scenario,
         args.duration,
-        startzeit
+        startzeit,
+        routes_dir=args.routes_dir,
+        seed=args.seed,
+        queue_period=args.queue_period
     )
