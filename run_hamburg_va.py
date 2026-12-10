@@ -113,6 +113,9 @@ def run_simulation(szenario, dauer):
             # angepasst mithilfe OpenAI
             signalverlauf.append([
                 sekunde,
+                lisa.signal_program,
+                lisa.actual_signal_program,
+                lisa.cycle_second,
                 *signals,
                 zustand,
                 *zustand
@@ -217,6 +220,9 @@ def run_simulation(szenario, dauer):
             writer = csv.writer(f)
             writer.writerow([
                 "time_s",
+                "requested_program",
+                "actual_program",
+                "cycle_second",
                 "LISA_K1", "LISA_K2", "LISA_F3",
                 "LISA_B1T", "LISA_AV3",
                 "SUMO_state",

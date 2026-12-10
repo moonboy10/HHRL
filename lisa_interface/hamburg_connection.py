@@ -40,6 +40,10 @@ class HamburgConnection:
         self.task_id = None
         self.sim_time = None
 
+        # angepasst mithilfe OpenAI
+        self.actual_signal_program = None
+        self.cycle_second = None
+
     # XML-Nachricht an den OmlFgServer senden
     def _request(self, endpoint, body):
 
@@ -212,6 +216,14 @@ class HamburgConnection:
         if len(signals) != 5:
             raise RuntimeError("Unerwartete Signalgruppenanzahl")
 
+        # angepasst mithilfe OpenAI
+        # Rueckgemeldetes Signalprogramm und Umlaufsekunde
+        self.actual_signal_program = int(
+            fields[1].split(";")[3]
+        )
+
+        self.cycle_second = float(fields[0])
+
         self.sim_time = t
 
         return signals
@@ -269,6 +281,10 @@ class HamburgConnection:
 
         self.task_id = None
         self.sim_time = None
+
+        # angepasst mithilfe OpenAI
+        self.actual_signal_program = None
+        self.cycle_second = None
 
     # LISA-Signalzustand in SUMO-Signalvektor uebersetzen
     def to_sumo(self, signals):
