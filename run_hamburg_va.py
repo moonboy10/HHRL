@@ -11,6 +11,9 @@ import traci
 from lisa_interface.hamburg_connection import HamburgConnection
 from lisa_interface.hamburg_schedule import HamburgSchedule
 
+# angepasst mithilfe OpenAI
+from hamburg_simulation_metadata import SimulationMetadata
+
 
 # Projektpfade
 ROOT = Path(__file__).resolve().parent
@@ -101,40 +104,62 @@ def run_simulation(
 
     print("Ergebnisordner:", results_dir)
 
-    traci.start([
-        "sumo",
-        "-c", str(SUMO_DIR / f"{szenario}.sumocfg"),
-        "--end", str(dauer),
-        "--seed", str(seed),
-        *route_optionen,
-        "-a",
-        str(SUMO_DIR / "detectors.add.xml") + "," +
-        str(SUMO_DIR / "pedestrian_detectors.add.xml"),
-        "--duration-log.statistics", "false",
-        "--tripinfo-output", str(results_dir / "tripinfo.xml"),
-        "--tripinfo-output.write-unfinished", "true",
-        "--personinfo-output", str(results_dir / "personinfo.xml"),
-        "--statistic-output", str(results_dir / "statistics.xml"),
-        # angepasst mithilfe OpenAI
-        "--queue-output", str(results_dir / "queue.xml"),
-        "--queue-output.period", str(queue_period)
-    ])
-
-    vorherige_belegung = [0, 0]
-
-    anforderung_offen = False
-    taster_aktiv = False
-
-    anzahl_anforderungen = 0
-    anzahl_freigaben = 0
-
     # angepasst mithilfe OpenAI
+    metadata = SimulationMetadata(
+        results_dir=results_dir,
+        controller="VA",
+        scenario=szenario,
+        duration=dauer,
+        startzeit=startzeit,
+        seed=seed,
+        queue_period=queue_period,
+        startprogramm=startprogramm,
+        sumo_dir=SUMO_DIR,
+        lisa_dir=LISA_DIR,
+        routes_dir=routes_dir
+    )
+
+    simulationsergebnisse = None
+    fehler = None
     signaldatei = None
-    anzahl_signalzustaende = 0
-    letzter_zustand = None
-    betriebsbereit = False
+    sumo_gestartet = False
 
     try:
+
+        traci.start([
+            "sumo",
+            "-c", str(SUMO_DIR / f"{szenario}.sumocfg"),
+            "--end", str(dauer),
+            "--seed", str(seed),
+            *route_optionen,
+            "-a",
+            str(SUMO_DIR / "detectors.add.xml") + "," +
+            str(SUMO_DIR / "pedestrian_detectors.add.xml"),
+            "--duration-log.statistics", "false",
+            "--tripinfo-output", str(results_dir / "tripinfo.xml"),
+            "--tripinfo-output.write-unfinished", "true",
+            "--personinfo-output", str(results_dir / "personinfo.xml"),
+            "--statistic-output", str(results_dir / "statistics.xml"),
+            # angepasst mithilfe OpenAI
+            "--queue-output", str(results_dir / "queue.xml"),
+            "--queue-output.period", str(queue_period)
+        ])
+
+        sumo_gestartet = True
+
+        vorherige_belegung = [0, 0]
+
+        anforderung_offen = False
+        taster_aktiv = False
+
+        anzahl_anforderungen = 0
+        anzahl_freigaben = 0
+
+        # angepasst mithilfe OpenAI
+        signaldatei = None
+        anzahl_signalzustaende = 0
+        letzter_zustand = None
+        betriebsbereit = False
 
         # angepasst mithilfe OpenAI
         signaldatei = (results_dir / "signals.csv").open(
@@ -338,20 +363,61 @@ def run_simulation(
         print("FG-Freigaben:", anzahl_freigaben)
         print("Simulation abgeschlossen")
 
+        # angepasst mithilfe OpenAI
+        simulationsergebnisse = {
+            "sumo_time_s": traci.simulation.getTime(),
+            "lisa_time_s": lisa.sim_time,
+            "pedestrian_requests": anzahl_anforderungen,
+            "pedestrian_green_phases": anzahl_freigaben,
+            "signal_records": anzahl_signalzustaende
+        }
+
+    except BaseException as exc:
+
+        fehler = f"{type(exc).__name__}: {exc}"
+        raise
+
     finally:
 
         # angepasst mithilfe OpenAI
         try:
 
-            if signaldatei is not None:
-                signaldatei.close()
+            try:
+
+                if signaldatei is not None:
+                    signaldatei.close()
+
+            finally:
+
+                try:
+                    if sumo_gestartet:
+                        traci.close()
+                finally:
+                    lisa.close()
+
+        except BaseException as exc:
+
+            cleanup_fehler = f"{type(exc).__name__}: {exc}"
+
+            fehler = (
+                f"{fehler}; Cleanup: {cleanup_fehler}"
+                if fehler else cleanup_fehler
+            )
+
+            raise
 
         finally:
 
-            try:
-                traci.close()
-            finally:
-                lisa.close()
+            metadata.finish(
+                success=(
+                    fehler is None
+                    and simulationsergebnisse is not None
+                ),
+                results=simulationsergebnisse,
+                error=fehler
+            )
+
+            print("Metadaten gespeichert:", metadata.datei)
 
 
 if __name__ == "__main__":
