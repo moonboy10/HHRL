@@ -146,6 +146,25 @@ class SimulationMetadata:
             Path(__file__).resolve()
         ]
 
+        if controller == "RL":
+
+            self.daten["schedule_enabled"] = False
+
+            dateien = [
+                p for p in dateien
+                if p.name not in (
+                    "run_hamburg_va.py",
+                    "hamburg_connection.py",
+                    "hamburg_schedule.py"
+                )
+            ]
+
+            dateien.extend([
+                ROOT / "envs/env_hamburg.py",
+                ROOT / "hamburg_safety_controller.py",
+                ROOT / "evaluate_hamburg_rl.py"
+            ])
+
         if routes_dir is not None:
 
             routes_dir = Path(routes_dir)

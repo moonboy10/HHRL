@@ -1,6 +1,7 @@
 # angepasst mithilfe OpenAI
 
 from pathlib import Path
+import csv
 
 import gymnasium as gym
 from gymnasium.spaces import Box, Discrete
@@ -52,6 +53,11 @@ class HamburgEnv(gym.Env):
         self.fg_weight = float(
             config.get("fg_weight", 1.0)
         )
+
+        self.results_dir = config.get("results_dir")
+        self.fixed_sumo_seed = config.get("sumo_seed")
+        self.signal_file = None
+        self.signal_writer = None
 
         self.interval = 5
         self.step_length = 0.1
@@ -172,8 +178,49 @@ class HamburgEnv(gym.Env):
                 ])
             ])
 
+        if self.fixed_sumo_seed is not None:
+
+            sumo_seed = int(self.fixed_sumo_seed)
+            cmd[cmd.index("--seed") + 1] = str(sumo_seed)
+
+        if self.results_dir is not None:
+
+            out = Path(self.results_dir).resolve()
+            out.mkdir(parents=True, exist_ok=True)
+
+            if (out / "signals.csv").exists():
+                raise FileExistsError(out / "signals.csv")
+
+            cmd.extend([
+                "--tripinfo-output", str(out / "tripinfo.xml"),
+                "--tripinfo-output.write-unfinished", "true",
+                "--personinfo-output", str(out / "personinfo.xml"),
+                "--statistic-output", str(out / "statistics.xml"),
+                "--queue-output", str(out / "queue.xml"),
+                "--queue-output.period", "1.0"
+            ])
+
         traci.start(cmd)
         self.connected = True
+
+        if self.results_dir is not None:
+
+            self.signal_file = (
+                Path(self.results_dir) / "signals.csv"
+            ).open("x", newline="", encoding="utf-8")
+
+            self.signal_writer = csv.writer(self.signal_file)
+
+            self.signal_writer.writerow([
+                "time_s",
+                "SUMO_state",
+                "SUMO_K1",
+                "SUMO_K2",
+                "SUMO_F3",
+                "action",
+                "mode",
+                "request_wait"
+            ])
 
         traci.trafficlight.setRedYellowGreenState(
             self.TLS, self.controller.state
@@ -208,6 +255,17 @@ class HamburgEnv(gym.Env):
             traci.trafficlight.setRedYellowGreenState(
                 self.TLS, state
             )
+
+            if self.signal_writer is not None:
+
+                self.signal_writer.writerow([
+                    self.time,
+                    state,
+                    *state,
+                    int(action),
+                    self.controller.mode,
+                    self.controller.request_wait
+                ])
 
             for _ in range(10):
 
@@ -260,6 +318,12 @@ class HamburgEnv(gym.Env):
         )
 
     def close(self):
+
+        if self.signal_file is not None:
+
+            self.signal_file.close()
+            self.signal_file = None
+            self.signal_writer = None
 
         if self.connected:
 
