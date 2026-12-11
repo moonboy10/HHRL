@@ -1,0 +1,270 @@
+# angepasst mithilfe OpenAI
+
+from pathlib import Path
+
+import gymnasium as gym
+from gymnasium.spaces import Box, Discrete
+import numpy as np
+import traci
+
+from hamburg_safety_controller import HamburgSafetyController
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SUMO_DIR = ROOT / "envs/sumo_files_hamburg_28768"
+
+
+class HamburgEnv(gym.Env):
+
+    TLS = "cluster0_1"
+
+    LANES = ("3_1", "1_1")
+
+    WALKING_AREAS = (
+        ":cluster0_1_w0",
+        ":cluster0_1_w1"
+    )
+
+    CROSSING = ":cluster0_1_c0"
+
+    MODES = tuple(
+        HamburgSafetyController.SIGNALS
+    )
+
+    def __init__(self, config=None):
+
+        super().__init__()
+
+        config = config or {}
+
+        self.duration = int(
+            config.get("duration", 3600)
+        )
+
+        self.scenario = config.get(
+            "scenario", "tag"
+        )
+
+        self.routes_dir = config.get(
+            "routes_dir"
+        )
+
+        self.fg_weight = float(
+            config.get("fg_weight", 1.0)
+        )
+
+        self.interval = 5
+        self.step_length = 0.1
+
+        if self.duration <= 0:
+            raise ValueError("Ungueltige Dauer")
+
+        if self.fg_weight < 0:
+            raise ValueError("Ungueltige FG-Gewichtung")
+
+        self.action_space = Discrete(2)
+
+        self.observation_space = Box(
+            low=0.0,
+            high=1.0,
+            shape=(16,),
+            dtype=np.float32
+        )
+
+        self.controller = HamburgSafetyController()
+
+        self.connected = False
+        self.time = 0
+
+    def _pedestrians(self):
+
+        result = []
+
+        for edge in self.WALKING_AREAS:
+
+            ids = [
+                p for p in traci.edge.getLastStepPersonIDs(edge)
+                if traci.person.getNextEdge(p)
+                == self.CROSSING
+            ]
+
+            result.append(ids)
+
+        return result
+
+    def _observation(self):
+
+        vehicles = [
+            traci.lane.getLastStepVehicleNumber(lane)
+            for lane in self.LANES
+        ]
+
+        queues = [
+            traci.lane.getLastStepHaltingNumber(lane)
+            for lane in self.LANES
+        ]
+
+        pedestrians = [
+            len(ids)
+            for ids in self._pedestrians()
+        ]
+
+        mode = [
+            float(m == self.controller.mode)
+            for m in self.MODES
+        ]
+
+        obs = [
+            *[n / 20 for n in vehicles],
+            *[n / 20 for n in queues],
+            *[n / 20 for n in pedestrians],
+            *mode,
+            self.controller.elapsed / 80,
+            float(
+                self.controller.request_since is not None
+            ),
+            self.controller.request_wait / 80
+        ]
+
+        return np.clip(
+            np.asarray(obs, dtype=np.float32),
+            0, 1
+        )
+
+    def reset(self, *, seed=None, options=None):
+
+        super().reset(seed=seed)
+
+        self.close()
+
+        self.controller.reset()
+        self.time = 0
+
+        sumo_seed = int(
+            self.np_random.integers(0, 2**31 - 1)
+        )
+
+        cmd = [
+            "sumo",
+            "-c", str(
+                SUMO_DIR / f"{self.scenario}.sumocfg"
+            ),
+            "--end", str(self.duration),
+            "--step-length", str(self.step_length),
+            "--seed", str(sumo_seed),
+            "--no-step-log", "true",
+            "--duration-log.statistics", "false",
+            "-a", ",".join([
+                str(SUMO_DIR / "detectors.add.xml"),
+                str(SUMO_DIR / "pedestrian_detectors.add.xml")
+            ])
+        ]
+
+        if self.routes_dir is not None:
+
+            path = Path(self.routes_dir).resolve()
+
+            cmd.extend([
+                "--route-files",
+                ",".join([
+                    str(path / "daily_vehicle_flows.rou.xml"),
+                    str(path / "daily_pedestrian_flows.rou.xml")
+                ])
+            ])
+
+        traci.start(cmd)
+        self.connected = True
+
+        traci.trafficlight.setRedYellowGreenState(
+            self.TLS, self.controller.state
+        )
+
+        return self._observation(), {
+            "sumo_seed": sumo_seed
+        }
+
+    def step(self, action):
+
+        if not self.connected:
+            raise RuntimeError("reset() erforderlich")
+
+        if not self.action_space.contains(action):
+            raise ValueError("Ungueltige Aktion")
+
+        kfz_wait = 0.0
+        fg_wait = 0.0
+
+        for _ in range(self.interval):
+
+            if self.time >= self.duration:
+                break
+
+            demand = any(self._pedestrians())
+
+            state = self.controller.step(
+                int(action), demand
+            )
+
+            traci.trafficlight.setRedYellowGreenState(
+                self.TLS, state
+            )
+
+            for _ in range(10):
+
+                traci.simulationStep()
+
+                kfz_wait += self.step_length * sum(
+                    traci.lane.getLastStepHaltingNumber(lane)
+                    for lane in self.LANES
+                )
+
+                fg_wait += self.step_length * sum(
+                    traci.person.getSpeed(p) < 0.1
+                    for ids in self._pedestrians()
+                    for p in ids
+                )
+
+            self.time += 1
+
+            if abs(
+                traci.simulation.getTime() - self.time
+            ) > 1e-6:
+
+                raise RuntimeError(
+                    "SUMO-Zeit inkonsistent"
+                )
+
+        reward = -(
+            kfz_wait + self.fg_weight * fg_wait
+        ) / self.interval
+
+        terminated = False
+        truncated = self.time >= self.duration
+
+        info = {
+            "time_s": self.time,
+            "signal_state": self.controller.state,
+            "kfz_wait": kfz_wait,
+            "fg_wait": fg_wait,
+            "served_requests": self.controller.served_requests,
+            "max_request_wait": self.controller.max_request_wait,
+            "forced_switches": self.controller.forced_switches
+        }
+
+        return (
+            self._observation(),
+            float(reward),
+            terminated,
+            truncated,
+            info
+        )
+
+    def close(self):
+
+        if self.connected:
+
+            try:
+                traci.close()
+
+            finally:
+                self.connected = False
