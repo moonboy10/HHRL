@@ -288,19 +288,15 @@ def run_simulation(
                 # Fussgaenger mit Querungsabsicht erkennen
                 if zustand[2] == "r" and not anforderung_offen:
 
-                    for d, bereich in FG_DETEKTOREN.items():
-
-                        ids = set(
-                            traci.lanearea.getLastStepVehicleIDs(d)
-                        )
+                    # angepasst mithilfe OpenAI
+                    for bereich in FG_DETEKTOREN.values():
 
                         for pid in traci.edge.getLastStepPersonIDs(
                             bereich
                         ):
 
                             if (
-                                pid in ids
-                                and traci.person.getNextEdge(pid)
+                                traci.person.getNextEdge(pid)
                                 == CROSSING
                             ):
                                 fg_erkannt = True
