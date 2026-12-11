@@ -19,7 +19,12 @@ from envs.env_hamburg import HamburgEnv
 def main():
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--routes-dir", type=Path, required=True)
+    parser.add_argument(
+        "--routes-dir",
+        type=Path,
+        nargs="+",
+        required=True
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--config",
@@ -44,13 +49,42 @@ def main():
         args.config.read_text()
     )
 
-    routes = args.routes_dir.resolve()
+    routes_pool = [
+        p.resolve() for p in args.routes_dir
+    ]
 
-    demand = json.loads(
-        (routes / "demand_metadata.json").read_text()
-    )
+    demands = []
 
-    duration = int(demand["duration_s"])
+    for routes in routes_pool:
+
+        demand = json.loads(
+            (routes / "demand_metadata.json").read_text()
+        )
+
+        if demand.get("mode") != "explicit":
+            raise ValueError("Explizite Nachfrage erforderlich")
+
+        for name in [
+            "daily_vehicle_flows.rou.xml",
+            "daily_pedestrian_flows.rou.xml"
+        ]:
+            if not (routes / name).is_file():
+                raise FileNotFoundError(routes / name)
+
+        demands.append(demand)
+
+    durations = {
+        int(d["duration_s"]) for d in demands
+    }
+
+    if len(durations) != 1:
+        raise ValueError("Episodendauern muessen identisch sein")
+
+    duration = durations.pop()
+    demand = demands[0]
+    routes = routes_pool[0]
+
+    print("Anzahl Verkehrsnachfragen:", len(routes_pool))
 
     config = (
         PPOConfig()
@@ -60,6 +94,7 @@ def main():
                 "scenario": "daily",
                 "duration": duration,
                 "routes_dir": str(routes),
+                "routes_pool": [str(p) for p in routes_pool],
                 "fg_weight": 1.0
             }
         )
@@ -113,11 +148,20 @@ def main():
         routes / "daily_pedestrian_flows.rou.xml"
     ]
 
+    for routes in routes_pool[1:]:
+        inputs.extend([
+            routes / "demand_metadata.json",
+            routes / "daily_vehicle_flows.rou.xml",
+            routes / "daily_pedestrian_flows.rou.xml"
+        ])
+
     metadata = {
         "algorithm": "PPO",
         "seed": args.seed,
         "requested_iterations": args.iterations,
         "demand": demand,
+        "training_demands": demands,
+        "routes_pool": [str(p) for p in routes_pool],
         "episode_duration_s": duration,
         "decision_interval_s": 5,
         "platform": platform.platform(),

@@ -50,6 +50,10 @@ class HamburgEnv(gym.Env):
             "routes_dir"
         )
 
+        self.routes_pool = config.get("routes_pool", [])
+
+        self.active_routes_dir = self.routes_dir
+
         self.fg_weight = float(
             config.get("fg_weight", 1.0)
         )
@@ -166,9 +170,19 @@ class HamburgEnv(gym.Env):
             ])
         ]
 
-        if self.routes_dir is not None:
+        self.active_routes_dir = self.routes_dir
 
-            path = Path(self.routes_dir).resolve()
+        if self.routes_pool:
+
+            index = int(
+                self.np_random.integers(len(self.routes_pool))
+            )
+
+            self.active_routes_dir = self.routes_pool[index]
+
+        if self.active_routes_dir is not None:
+
+            path = Path(self.active_routes_dir).resolve()
 
             cmd.extend([
                 "--route-files",
@@ -227,7 +241,8 @@ class HamburgEnv(gym.Env):
         )
 
         return self._observation(), {
-            "sumo_seed": sumo_seed
+            "sumo_seed": sumo_seed,
+            "routes_dir": self.active_routes_dir
         }
 
     def step(self, action):

@@ -23,7 +23,29 @@ SUMO_DIR = ROOT / "envs/sumo_files_hamburg_28768"
 LISA_DIR = ROOT / "virtual_controller/Hamburg_Test_SUMO"
 
 
-def evaluate(routes_dir, seed, cooldown):
+def load_policy(checkpoint):
+
+    from ray.rllib.policy.policy import Policy
+
+    policy_path = (
+        Path(checkpoint).resolve()
+        / "policies"
+        / "default_policy"
+    )
+
+    if not policy_path.is_dir():
+        raise FileNotFoundError(policy_path)
+
+    return Policy.from_checkpoint(str(policy_path))
+
+
+def evaluate(routes_dir, seed, cooldown, checkpoint=None):
+
+    policy = (
+        load_policy(checkpoint)
+        if checkpoint is not None
+        else None
+    )
 
     routes_dir = Path(routes_dir).resolve()
 
@@ -46,7 +68,7 @@ def evaluate(routes_dir, seed, cooldown):
     results_root.mkdir(exist_ok=True)
 
     out = Path(tempfile.mkdtemp(
-        prefix="rl_random_",
+        prefix="rl_random_" if policy is None else "rl_ppo_",
         dir=results_root
     ))
 
@@ -76,9 +98,28 @@ def evaluate(routes_dir, seed, cooldown):
         "fg_weight": 1.0
     }
 
-    metadata.daten["policy"] = "random"
+    metadata.daten["policy"] = (
+        "random" if policy is None else "PPO"
+    )
+
+    metadata.daten["checkpoint"] = (
+        str(Path(checkpoint).resolve())
+        if checkpoint is not None else None
+    )
+
+    metadata.daten["checkpoint_hashes"] = (
+        {
+            str(f.relative_to(Path(checkpoint).resolve())):
+                hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in Path(checkpoint).resolve().rglob("*")
+            if f.is_file()
+        }
+        if checkpoint is not None else None
+    )
+
+    metadata.daten["exploration"] = policy is None
     metadata.daten["policy_seed"] = seed
-    metadata.daten["training_steps"] = 0
+    metadata.daten["evaluation_training_steps"] = 0
     metadata.daten["environment_config"] = config
     metadata.write()
 
@@ -97,7 +138,14 @@ def evaluate(routes_dir, seed, cooldown):
 
         while True:
 
-            action = env.action_space.sample()
+            if policy is None:
+                action = env.action_space.sample()
+            else:
+                action, _, _ = policy.compute_single_action(
+                    obs,
+                    explore=False
+                )
+                action = int(action)
 
             obs, reward, terminated, truncated, info = (
                 env.step(action)
@@ -214,6 +262,12 @@ if __name__ == "__main__":
         default=300
     )
 
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        default=None
+    )
+
     args = parser.parse_args()
 
     if args.seed < 0 or args.cooldown < 0:
@@ -222,5 +276,6 @@ if __name__ == "__main__":
     evaluate(
         args.routes_dir,
         args.seed,
-        args.cooldown
+        args.cooldown,
+        args.checkpoint
     )
