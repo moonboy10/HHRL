@@ -35,6 +35,12 @@ def main():
     parser.add_argument("--iterations", type=int)
     parser.add_argument("--checkpoint-every", type=int, default=10)
 
+    parser.add_argument(
+        "--observation-mode",
+        choices=["detector", "full"],
+        required=True
+    )
+
     args = parser.parse_args()
 
     if args.train and (
@@ -95,6 +101,7 @@ def main():
                 "duration": duration,
                 "routes_dir": str(routes),
                 "routes_pool": [str(p) for p in routes_pool],
+                "observation_mode": args.observation_mode,
                 "fg_weight": 1.0
             }
         )
@@ -116,6 +123,9 @@ def main():
 
     print("PPO-Konfiguration erfolgreich geprueft.")
     print("Ray-Version:", ray.__version__)
+    print("Beobachtungsmodus:", args.observation_mode)
+    print("Zustandsdimension:",
+          14 if args.observation_mode == "detector" else 16)
     print("Episodendauer:", duration, "s")
     print("Agentenschritte je Episode:", duration // 5)
     if not args.train:
@@ -129,7 +139,7 @@ def main():
 
     out = (
         Path("training_results")
-        / f"PPO_{stamp}_seed{args.seed}"
+        / f"PPO_{args.observation_mode}_{stamp}_seed{args.seed}"
     ).resolve()
 
     inputs = [
@@ -157,6 +167,7 @@ def main():
 
     metadata = {
         "algorithm": "PPO",
+        "observation_mode": args.observation_mode,
         "seed": args.seed,
         "requested_iterations": args.iterations,
         "demand": demand,

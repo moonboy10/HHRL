@@ -39,7 +39,8 @@ def load_policy(checkpoint):
     return Policy.from_checkpoint(str(policy_path))
 
 
-def evaluate(routes_dir, seed, cooldown, checkpoint=None):
+def evaluate(routes_dir, seed, cooldown,
+             checkpoint=None, observation_mode="full"):
 
     policy = (
         load_policy(checkpoint)
@@ -68,7 +69,11 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
     results_root.mkdir(exist_ok=True)
 
     out = Path(tempfile.mkdtemp(
-        prefix="rl_random_" if policy is None else "rl_ppo_",
+        prefix=(
+            f"rl_random_{observation_mode}_"
+            if policy is None
+            else f"rl_ppo_{observation_mode}_"
+        ),
         dir=results_root
     ))
 
@@ -95,6 +100,7 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
         "routes_dir": str(routes_dir),
         "results_dir": str(out),
         "sumo_seed": seed,
+        "observation_mode": observation_mode,
         "fg_weight": 1.0
     }
 
@@ -117,6 +123,7 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
         if checkpoint is not None else None
     )
 
+    metadata.daten["observation_mode"] = observation_mode
     metadata.daten["exploration"] = policy is None
     metadata.daten["policy_seed"] = seed
     metadata.daten["evaluation_training_steps"] = 0
@@ -124,6 +131,13 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
     metadata.write()
 
     env = HamburgEnv(config)
+
+    if policy is not None:
+
+        if policy.observation_space.shape != env.observation_space.shape:
+            raise ValueError(
+                "Checkpoint passt nicht zum Beobachtungsmodus"
+            )
 
     results = None
     error = None
@@ -277,6 +291,12 @@ if __name__ == "__main__":
         default=None
     )
 
+    parser.add_argument(
+        "--observation-mode",
+        choices=["detector", "full"],
+        required=True
+    )
+
     args = parser.parse_args()
 
     if args.seed < 0 or args.cooldown < 0:
@@ -286,5 +306,6 @@ if __name__ == "__main__":
         args.routes_dir,
         args.seed,
         args.cooldown,
-        args.checkpoint
+        args.checkpoint,
+        args.observation_mode
     )
