@@ -195,6 +195,10 @@ def main():
         }
     }
 
+    config.env_config["episode_log"] = str(
+        out / "training_episodes.csv"
+    )
+
     logger = TrainingLogger(
         out,
         metadata,

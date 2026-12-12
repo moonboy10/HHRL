@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import csv
+import json
 
 import gymnasium as gym
 from gymnasium.spaces import Box, Discrete
@@ -60,6 +61,7 @@ class HamburgEnv(gym.Env):
             config.get("fg_weight", 1.0)
         )
 
+        self.episode_log = config.get("episode_log")
         self.results_dir = config.get("results_dir")
         self.fixed_sumo_seed = config.get("sumo_seed")
         self.signal_file = None
@@ -253,6 +255,23 @@ class HamburgEnv(gym.Env):
                 "--queue-output.period", "1.0"
             ])
 
+        self.episode_sumo_seed = sumo_seed
+        self.episode_demand_seed = None
+        self.episode_reward = 0.0
+        self.episode_steps = 0
+        self.episode_totals = {
+            "kfz_wait": 0.0,
+            "fg_wait": 0.0,
+            "insertion_wait": 0.0
+        }
+
+        if self.episode_log and self.active_routes_dir:
+            metadata = json.loads(
+                (Path(self.active_routes_dir)
+                 / "demand_metadata.json").read_text()
+            )
+            self.episode_demand_seed = metadata["demand_seed"]
+
         traci.start(cmd)
         self.connected = True
 
@@ -387,6 +406,15 @@ class HamburgEnv(gym.Env):
             "forced_switches": self.controller.forced_switches
         }
 
+        self.episode_reward += float(reward)
+        self.episode_steps += 1
+
+        for key in self.episode_totals:
+            self.episode_totals[key] += info[key]
+
+        if truncated and self.episode_log:
+            self._log_episode(info)
+
         return (
             self._observation(),
             float(reward),
@@ -394,6 +422,39 @@ class HamburgEnv(gym.Env):
             truncated,
             info
         )
+
+    def _log_episode(self, info):
+
+        path = Path(self.episode_log)
+
+        episode = 1
+
+        if path.exists():
+            with path.open(newline="", encoding="utf-8") as f:
+                episode += sum(1 for _ in csv.DictReader(f))
+
+        row = {
+            "episode": episode,
+            "demand_seed": self.episode_demand_seed,
+            "sumo_seed": self.episode_sumo_seed,
+            "routes_dir": self.active_routes_dir,
+            "observation_mode": self.observation_mode,
+            "duration_s": self.time,
+            "agent_steps": self.episode_steps,
+            "reward": self.episode_reward,
+            **self.episode_totals,
+            "served_requests": info["served_requests"],
+            "max_request_wait": info["max_request_wait"],
+            "forced_switches": info["forced_switches"]
+        }
+
+        new_file = not path.exists()
+
+        with path.open("a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(row))
+            if new_file:
+                writer.writeheader()
+            writer.writerow(row)
 
     def close(self):
 
