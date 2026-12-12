@@ -19,6 +19,8 @@ class HamburgEnv(gym.Env):
 
     TLS = "cluster0_1"
 
+    DETECTORS = ("D1.1", "D2.2")
+
     LANES = ("3_1", "1_1")
 
     WALKING_AREAS = (
@@ -63,6 +65,15 @@ class HamburgEnv(gym.Env):
         self.signal_file = None
         self.signal_writer = None
 
+        self.observation_mode = config.get(
+            "observation_mode", "full"
+        )
+
+        if self.observation_mode not in ("detector", "full"):
+            raise ValueError("Ungueltiger Beobachtungsmodus")
+
+        self.detector_history = []
+
         self.interval = 5
         self.step_length = 0.1
 
@@ -77,7 +88,10 @@ class HamburgEnv(gym.Env):
         self.observation_space = Box(
             low=0.0,
             high=1.0,
-            shape=(16,),
+            shape=(
+                14 if self.observation_mode == "detector"
+                else 16,
+            ),
             dtype=np.float32
         )
 
@@ -104,20 +118,45 @@ class HamburgEnv(gym.Env):
 
     def _observation(self):
 
-        vehicles = [
-            traci.lane.getLastStepVehicleNumber(lane)
-            for lane in self.LANES
-        ]
+        if self.observation_mode == "detector":
 
-        queues = [
-            traci.lane.getLastStepHaltingNumber(lane)
-            for lane in self.LANES
-        ]
+            if self.detector_history:
 
-        pedestrians = [
-            len(ids)
-            for ids in self._pedestrians()
-        ]
+                history = np.asarray(
+                    self.detector_history,
+                    dtype=np.float32
+                )
+
+                traffic = [
+                    *np.mean(history > 0, axis=0),
+                    *(np.max(history, axis=0) / 5)
+                ]
+
+            else:
+                traffic = [0.0] * 4
+
+        else:
+
+            vehicles = [
+                traci.lane.getLastStepVehicleNumber(lane)
+                for lane in self.LANES
+            ]
+
+            queues = [
+                traci.lane.getLastStepHaltingNumber(lane)
+                for lane in self.LANES
+            ]
+
+            pedestrians = [
+                len(ids)
+                for ids in self._pedestrians()
+            ]
+
+            traffic = [
+                *[n / 20 for n in vehicles],
+                *[n / 20 for n in queues],
+                *[n / 20 for n in pedestrians]
+            ]
 
         mode = [
             float(m == self.controller.mode)
@@ -125,9 +164,7 @@ class HamburgEnv(gym.Env):
         ]
 
         obs = [
-            *[n / 20 for n in vehicles],
-            *[n / 20 for n in queues],
-            *[n / 20 for n in pedestrians],
+            *traffic,
             *mode,
             self.controller.elapsed / 80,
             float(
@@ -148,6 +185,8 @@ class HamburgEnv(gym.Env):
         self.close()
 
         self.controller.reset()
+        self.pending_pedestrian_demand = False
+        self.detector_history = []
         self.time = 0
 
         sumo_seed = int(
@@ -256,13 +295,19 @@ class HamburgEnv(gym.Env):
         kfz_wait = 0.0
         fg_wait = 0.0
         insertion_wait = 0.0
+        self.detector_history = []
 
         for _ in range(self.interval):
 
             if self.time >= self.duration:
                 break
 
-            demand = any(self._pedestrians())
+            demand = (
+                self.pending_pedestrian_demand
+                or any(self._pedestrians())
+            )
+
+            self.pending_pedestrian_demand = False
 
             state = self.controller.step(
                 int(action), demand
@@ -286,6 +331,16 @@ class HamburgEnv(gym.Env):
             for _ in range(10):
 
                 traci.simulationStep()
+
+                if state[2] == "r" and any(self._pedestrians()):
+                    self.pending_pedestrian_demand = True
+
+                if self.observation_mode == "detector":
+
+                    self.detector_history.append([
+                        traci.lanearea.getLastStepVehicleNumber(d)
+                        for d in self.DETECTORS
+                    ])
 
                 insertion_wait += self.step_length * len(
                     traci.simulation.getPendingVehicles()
