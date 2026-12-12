@@ -134,6 +134,11 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
         env.action_space.seed(seed)
 
         total_reward = 0.0
+        reward_components = {
+            "kfz_wait": 0.0,
+            "fg_wait": 0.0,
+            "insertion_wait": 0.0
+        }
         steps = 0
 
         while True:
@@ -158,6 +163,9 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
                 raise RuntimeError("Ungueltiger Reward")
 
             total_reward += reward
+
+            for key in reward_components:
+                reward_components[key] += info[key]
             steps += 1
 
             if info["time_s"] % 3600 == 0:
@@ -175,6 +183,7 @@ def evaluate(routes_dir, seed, cooldown, checkpoint=None):
             "remaining_persons": traci.person.getIDCount(),
             "agent_steps": steps,
             "total_reward": total_reward,
+            **reward_components,
             "served_requests": info["served_requests"],
             "max_request_wait": info["max_request_wait"],
             "forced_switches": info["forced_switches"]

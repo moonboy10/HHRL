@@ -255,6 +255,7 @@ class HamburgEnv(gym.Env):
 
         kfz_wait = 0.0
         fg_wait = 0.0
+        insertion_wait = 0.0
 
         for _ in range(self.interval):
 
@@ -286,6 +287,10 @@ class HamburgEnv(gym.Env):
 
                 traci.simulationStep()
 
+                insertion_wait += self.step_length * len(
+                    traci.simulation.getPendingVehicles()
+                )
+
                 kfz_wait += self.step_length * sum(
                     traci.lane.getLastStepHaltingNumber(lane)
                     for lane in self.LANES
@@ -308,7 +313,9 @@ class HamburgEnv(gym.Env):
                 )
 
         reward = -(
-            kfz_wait + self.fg_weight * fg_wait
+            kfz_wait
+            + self.fg_weight * fg_wait
+            + insertion_wait
         ) / self.interval
 
         terminated = False
@@ -319,6 +326,7 @@ class HamburgEnv(gym.Env):
             "signal_state": self.controller.state,
             "kfz_wait": kfz_wait,
             "fg_wait": fg_wait,
+            "insertion_wait": insertion_wait,
             "served_requests": self.controller.served_requests,
             "max_request_wait": self.controller.max_request_wait,
             "forced_switches": self.controller.forced_switches
