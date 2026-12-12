@@ -57,3 +57,4 @@ apex.bat
 # Lokale Entwicklungsumgebung
 .vscode/
 training_results/
+experiments/
