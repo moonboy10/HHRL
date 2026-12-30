@@ -58,3 +58,15 @@ apex.bat
 .vscode/
 training_results/
 experiments/
+
+# Lokale Studiendaten
+/envs/sumo_files_study/
+/envs/sumo_files_hamburg*/
+/virtual_controller/[Ss]tudy*/
+/virtual_controller/Hamburg*/
+/config/study/traffic_local/
+/config/study/verkehr.csv
+/config/study/verkehr.xlsx
+/study_demand/
+/hvv_*.zip
+/hvv_*.111.json
